@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+lessons/
+GPU样课.html
+codex-marketplace/whiteboard-classroom/.mcp.json

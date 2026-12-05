@@ -1,0 +1,11 @@
+{
+  "name": "whiteboard-classroom",
+  "version": "1.4.0",
+  "description": "在 Codex 聊天里贴网页或 GitHub 链接，生成可追溯到原文和源码的中文白板漫画。可以按课题逐讲学习，也可以沿着上一幕追问。",
+  "mcpServers": "./.mcp.json",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "白板漫画课堂",
+    "shortDescription": "贴网页或 GitHub 链接，用白板漫画逐讲学习。"
+  }
+}

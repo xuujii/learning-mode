@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="classroom-token" content="CLASSROOM_TOKEN">
+  <title>白板漫画课堂</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✎</span>白板漫画课堂</div>
+    <span class="local">本机课堂</span>
+  </header>
+  <main>
+    <div class="lesson-top">
+      <h1 id="title">一块数据，两趟路</h1>
+      <label class="library">课程库 <select id="library" aria-label="选择课程"></select></label>
+    </div>
+    <div class="layout">
+      <section class="player" aria-label="白板播放器">
+        <div class="board">
+          <canvas width="900" height="520" aria-label="随字幕逐步绘制的课堂白板"></canvas>
+          <div id="review-grid" aria-label="选择分镜放大" hidden></div>
+          <button id="start" class="start" type="button" disabled><span aria-hidden="true">▶</span> 开始看课</button>
+        </div>
+        <div id="review-nav" class="controls" hidden>
+          <button id="review-prev" type="button">上一页</button><span id="review-label"></span>
+          <button id="review-next" type="button">下一页</button>
+        </div>
+        <div id="review-detail" class="controls" hidden>
+          <button id="review-back" type="button">返回总览</button>
+          <button id="review-replay" type="button">从这页重播</button>
+        </div>
+        <div id="caption" class="caption"></div>
+        <div class="controls" aria-label="播放控制">
+          <button id="play" type="button" disabled>播放</button>
+          <input id="seek" type="range" min="0" max="0" step="0.05" value="0" aria-label="播放进度">
+          <span id="time">0:00 / 0:00</span>
+          <select id="speed" aria-label="播放速度">
+            <option value="0.75">0.75 倍</option>
+            <option value="1" selected>1 倍</option>
+            <option value="1.25">1.25 倍</option>
+            <option value="1.5">1.5 倍</option>
+          </select>
+          <button id="ask-shot" type="button" hidden>追问这一幕</button>
+          <button id="fullscreen" type="button" hidden>全屏</button>
+        </div>
+        <div id="ask-panel" hidden>
+          <textarea id="ask-text" rows="2" readonly aria-label="当前分镜的追问提示"></textarea>
+          <span id="ask-status" role="status"></span>
+        </div>
+        <div class="voice-controls" aria-label="语音包">
+          <label for="voice">语音包</label>
+          <select id="voice"><option value="">仅字幕</option></select>
+          <button id="preview-voice" type="button" disabled>试听</button>
+          <button id="apply-voice" type="button" disabled>应用到本课</button>
+          <span id="voice-status" role="status">当前仅字幕</span>
+          <a class="voice-link" href="https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh" target="_blank" rel="noopener noreferrer">官方试听</a>
+        </div>
+        <details id="voice-setup" hidden>
+          <summary>配置团子 3.0</summary>
+          <form id="voice-settings">
+            <label for="voice-key">火山引擎语音 API Key</label>
+            <input id="voice-key" type="password" autocomplete="off" maxlength="512" required>
+            <button type="submit">保存到本次会话</button>
+            <p>生成配音时会把台词发送给火山引擎。密钥仅在本次启动期间有效。</p>
+            <a class="voice-link" href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">打开火山引擎 API Key 管理</a>
+          </form>
+        </details>
+        <audio id="narration" preload="metadata" hidden></audio>
+        <audio id="voice-sample" preload="none" hidden></audio>
+      </section>
+      <aside>
+        <section class="chapters-panel" aria-labelledby="chapters-title">
+          <h2 id="chapters-title">章节</h2>
+          <ol id="chapters"></ol>
+        </section>
+        <form id="new-lesson">
+          <label for="topic">下一堂想学什么？</label>
+          <textarea id="topic" minlength="2" maxlength="360" rows="2" required placeholder="例如，为什么月球总是同一面对着地球？"></textarea>
+          <button id="generate" type="submit">生成字幕漫画</button>
+          <p id="status" role="status">新主题由已登录的 Codex 生成，课程保存在本机。</p>
+        </form>
+      </aside>
+    </div>
+    <section id="article-panel" class="quiz" hidden aria-labelledby="article-heading">
+      <h2 id="article-heading">本讲原文</h2>
+      <div id="article-source"></div>
+      <p id="article-note" hidden></p>
+      <details id="article-directory" hidden>
+        <summary>网页课题目录</summary>
+        <ol id="article-topics"></ol>
+        <div id="topic-request" hidden>
+          <label for="topic-prompt">在 Codex 里继续这讲</label>
+          <textarea id="topic-prompt" readonly rows="2"></textarea>
+          <button id="copy-topic" type="button">复制提问</button>
+          <span id="copy-status" role="status"></span>
+        </div>
+      </details>
+    </section>
+    <section id="quiz" class="quiz" hidden aria-labelledby="question">
+      <h2 id="question"></h2>
+      <div id="options"></div>
+      <p id="answer" aria-live="polite"></p>
+    </section>
+  </main>
+</body>
+</html>

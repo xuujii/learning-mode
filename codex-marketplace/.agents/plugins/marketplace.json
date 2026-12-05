@@ -1,0 +1,20 @@
+{
+  "name": "whiteboard-local",
+  "interface": {
+    "displayName": "本地白板课堂"
+  },
+  "plugins": [
+    {
+      "name": "whiteboard-classroom",
+      "source": {
+        "source": "local",
+        "path": "./whiteboard-classroom"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

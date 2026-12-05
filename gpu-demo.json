@@ -1,0 +1,647 @@
+{
+  "title": "一块数据，两趟路",
+  "chapters": [
+    {
+      "title": "两个人都要 A",
+      "beats": [
+        {
+          "caption": "同一块矩阵数据 A，两个 SM 都要。谁得跑一趟显存？",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "box",
+              "x": 37,
+              "y": 29,
+              "toX": 666,
+              "toY": 350,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 354,
+              "y": 62,
+              "toX": 0,
+              "toY": 0,
+              "text": "GPU 芯片",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "character",
+              "x": 137,
+              "y": 104,
+              "toX": 0,
+              "toY": 0,
+              "text": "",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 137,
+              "y": 181,
+              "toX": 0,
+              "toY": 0,
+              "text": "SM 0",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "character",
+              "x": 137,
+              "y": 231,
+              "toX": 0,
+              "toY": 0,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 137,
+              "y": 320,
+              "toX": 0,
+              "toY": 0,
+              "text": "SM 1",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "stack",
+              "x": 788,
+              "y": 148,
+              "toX": 0,
+              "toY": 0,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 788,
+              "y": 218,
+              "toX": 0,
+              "toY": 0,
+              "text": "HBM 显存",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "tile",
+              "x": 788,
+              "y": 253,
+              "toX": 0,
+              "toY": 0,
+              "text": "A",
+              "color": "red",
+              "points": []
+            }
+          ]
+        },
+        {
+          "caption": "两个 SM 各有自己的 L1。它们共用芯片里的 L2。",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "box",
+              "x": 244,
+              "y": 97,
+              "toX": 322,
+              "toY": 148,
+              "text": "",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 283,
+              "y": 130,
+              "toX": 0,
+              "toY": 0,
+              "text": "L1",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "box",
+              "x": 244,
+              "y": 224,
+              "toX": 322,
+              "toY": 275,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 283,
+              "y": 258,
+              "toX": 0,
+              "toY": 0,
+              "text": "L1",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "chip",
+              "x": 468,
+              "y": 164,
+              "toX": 0,
+              "toY": 0,
+              "text": "",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 467,
+              "y": 233,
+              "toX": 0,
+              "toY": 0,
+              "text": "共用 L2",
+              "color": "ink",
+              "points": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "第一趟，从 HBM 搬",
+      "beats": [
+        {
+          "caption": "SM 0 先来。自己的 L1 没找到，L2 也没有，只好去 HBM。",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "arrow",
+              "x": 326,
+              "y": 118,
+              "toX": 407,
+              "toY": 148,
+              "text": "",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "arrow",
+              "x": 530,
+              "y": 155,
+              "toX": 725,
+              "toY": 151,
+              "text": "",
+              "color": "red",
+              "points": []
+            }
+          ]
+        },
+        {
+          "caption": "A 一路搬回来。经过 L2 时，留下一份副本。",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "travel",
+              "x": 0,
+              "y": 0,
+              "toX": 0,
+              "toY": 0,
+              "text": "A",
+              "color": "red",
+              "points": [
+                [
+                  752,
+                  245
+                ],
+                [
+                  555,
+                  206
+                ],
+                [
+                  467,
+                  164
+                ],
+                [
+                  285,
+                  122
+                ]
+              ]
+            },
+            {
+              "kind": "tile",
+              "x": 526,
+              "y": 231,
+              "toX": 0,
+              "toY": 0,
+              "text": "A",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "tile",
+              "x": 283,
+              "y": 174,
+              "toX": 0,
+              "toY": 0,
+              "text": "A",
+              "color": "red",
+              "points": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "第二趟，到 L2 就停",
+      "beats": [
+        {
+          "caption": "轮到 SM 1。它的 L1 还是空的。你猜它得跑到哪儿？",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "arrow",
+              "x": 199,
+              "y": 250,
+              "toX": 235,
+              "toY": 250,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "arrow",
+              "x": 328,
+              "y": 248,
+              "toX": 412,
+              "toY": 184,
+              "text": "",
+              "color": "blue",
+              "points": []
+            }
+          ]
+        },
+        {
+          "caption": "A 还在 L2。这次取到副本就回去，省了一趟 HBM。",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "ring",
+              "x": 397,
+              "y": 95,
+              "toX": 565,
+              "toY": 280,
+              "text": "",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "travel",
+              "x": 0,
+              "y": 0,
+              "toX": 0,
+              "toY": 0,
+              "text": "A",
+              "color": "red",
+              "points": [
+                [
+                  526,
+                  231
+                ],
+                [
+                  415,
+                  267
+                ],
+                [
+                  283,
+                  249
+                ]
+              ]
+            },
+            {
+              "kind": "tile",
+              "x": 283,
+              "y": 302,
+              "toX": 0,
+              "toY": 0,
+              "text": "A",
+              "color": "red",
+              "points": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "同一组线程一起用",
+      "beats": [
+        {
+          "caption": "放大 SM 1。这个线程块合力把 A 搬到共享内存。",
+          "camera": [
+            460,
+            365,
+            121
+          ],
+          "actions": [
+            {
+              "kind": "stroke",
+              "x": 0,
+              "y": 0,
+              "toX": 0,
+              "toY": 0,
+              "text": "",
+              "color": "blue",
+              "points": [
+                [
+                  144,
+                  326
+                ],
+                [
+                  144,
+                  385
+                ],
+                [
+                  214,
+                  385
+                ]
+              ]
+            },
+            {
+              "kind": "box",
+              "x": 216,
+              "y": 373,
+              "toX": 803,
+              "toY": 500,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 317,
+              "y": 415,
+              "toX": 0,
+              "toY": 0,
+              "text": "共享内存",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "travel",
+              "x": 0,
+              "y": 0,
+              "toX": 0,
+              "toY": 0,
+              "text": "2",
+              "color": "red",
+              "points": [
+                [
+                  283,
+                  302
+                ],
+                [
+                  285,
+                  367
+                ],
+                [
+                  317,
+                  460
+                ]
+              ]
+            },
+            {
+              "kind": "tile",
+              "x": 317,
+              "y": 460,
+              "toX": 0,
+              "toY": 0,
+              "text": "2",
+              "color": "red",
+              "points": []
+            }
+          ]
+        },
+        {
+          "caption": "等大家写完，两个线程都读取刚才那份 A。",
+          "camera": [
+            460,
+            365,
+            121
+          ],
+          "actions": [
+            {
+              "kind": "arrow",
+              "x": 362,
+              "y": 455,
+              "toX": 477,
+              "toY": 427,
+              "text": "",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "stroke",
+              "x": 362,
+              "y": 463,
+              "toX": 636,
+              "toY": 460,
+              "text": "",
+              "color": "red",
+              "points": [
+                [
+                  363,
+                  454
+                ],
+                [
+                  408,
+                  449
+                ],
+                [
+                  437,
+                  396
+                ],
+                [
+                  629,
+                  396
+                ],
+                [
+                  659,
+                  422
+                ]
+              ]
+            },
+            {
+              "kind": "arrow",
+              "x": 628,
+              "y": 396,
+              "toX": 659,
+              "toY": 422,
+              "text": "",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 543,
+              "y": 422,
+              "toX": 0,
+              "toY": 0,
+              "text": "线程 0",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 710,
+              "y": 422,
+              "toX": 0,
+              "toY": 0,
+              "text": "线程 1",
+              "color": "blue",
+              "points": []
+            }
+          ]
+        },
+        {
+          "caption": "同一个 2，分别乘 3 和 5。各自的累加值写进寄存器。",
+          "camera": [
+            460,
+            365,
+            121
+          ],
+          "actions": [
+            {
+              "kind": "box",
+              "x": 485,
+              "y": 439,
+              "toX": 604,
+              "toY": 481,
+              "text": "",
+              "color": "ink",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 545,
+              "y": 469,
+              "toX": 0,
+              "toY": 0,
+              "text": "＋6",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "box",
+              "x": 650,
+              "y": 439,
+              "toX": 767,
+              "toY": 481,
+              "text": "",
+              "color": "blue",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 709,
+              "y": 469,
+              "toX": 0,
+              "toY": 0,
+              "text": "＋10",
+              "color": "red",
+              "points": []
+            },
+            {
+              "kind": "label",
+              "x": 624,
+              "y": 519,
+              "toX": 0,
+              "toY": 0,
+              "text": "寄存器",
+              "color": "ink",
+              "points": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "拉远，把两种复用接起来",
+      "beats": [
+        {
+          "caption": "L2 留的是硬件缓存副本。共享内存里的 A，是线程块主动搬的。",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "ring",
+              "x": 216,
+              "y": 397,
+              "toX": 408,
+              "toY": 487,
+              "text": "",
+              "color": "red",
+              "points": []
+            }
+          ]
+        },
+        {
+          "caption": "轮到你猜。另一个 SM 来读 A，它最可能复用画上的哪一份？",
+          "camera": [
+            450,
+            260,
+            100
+          ],
+          "actions": [
+            {
+              "kind": "label",
+              "x": 790,
+              "y": 327,
+              "toX": 560,
+              "toY": 259,
+              "text": "下一趟去哪儿？",
+              "color": "blue",
+              "points": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "quiz": {
+    "question": "另一个 SM 也要读 A，哪一份数据仍可能被它直接命中？",
+    "options": [
+      "SM 1 的共享内存",
+      "共用 L2 中的缓存副本",
+      "线程 0 的累加寄存器"
+    ],
+    "answer": 1,
+    "explanation": "只要 A 的缓存副本还在共用 L2 中，另一个 SM 也可以命中。共享内存由线程块主动使用，寄存器保存线程自己的值。"
+  }
+}

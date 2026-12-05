@@ -1,0 +1,177 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "chapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "beats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "camera": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "caption": {
+                  "type": "string"
+                },
+                "hold_seconds": {
+                  "type": "integer",
+                  "description": "画完并读完字幕后的额外停留秒数。普通画面用 0，推导、对照或需要先预测结果的画面按需增加。"
+                },
+                "actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "stroke",
+                          "label",
+                          "bubble",
+                          "character",
+                          "chip",
+                          "stack",
+                          "tile",
+                          "arrow",
+                          "box",
+                          "travel",
+                          "ring",
+                          "scissors",
+                          "cart",
+                          "hourglass",
+                          "document",
+                          "crate",
+                          "dial"
+                        ]
+                      },
+                      "x": {
+                        "type": "integer"
+                      },
+                      "y": {
+                        "type": "integer"
+                      },
+                      "toX": {
+                        "type": "integer"
+                      },
+                      "toY": {
+                        "type": "integer"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": "string",
+                        "enum": [
+                          "ink",
+                          "red",
+                          "blue"
+                        ]
+                      },
+                      "points": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        }
+                      },
+                      "cue": {
+                        "type": "string",
+                        "description": "动作对应的旁白短句，从句首原样摘取，且在本幕只出现一次。未指定填空字符串。"
+                      },
+                      "object_id": {
+                        "type": "string",
+                        "description": "tile 或 travel 的同一物件标识。移动结束会停在终点，同页下次移动继续使用此标识。其余填空字符串。"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "toX",
+                      "toY",
+                      "text",
+                      "color",
+                      "points"
+                    ]
+                  }
+                },
+                "new_page": {
+                  "type": "boolean",
+                  "description": "切换到一张空白画布，开始新的画面。需要保留同一图解时省略或填 false。"
+                },
+                "page_title": {
+                  "type": "string",
+                  "description": "本页总览短标题，省略时沿用章节名。"
+                }
+              },
+              "required": [
+                "camera",
+                "caption",
+                "actions"
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "beats"
+        ]
+      }
+    },
+    "quiz": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "answer": {
+          "type": "integer"
+        },
+        "explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "options",
+        "answer",
+        "explanation"
+      ]
+    },
+    "focus_chapters": {
+      "type": "boolean",
+      "description": "兼容旧课。播放器按章节及 new_page 安排独立分镜。"
+    }
+  },
+  "required": [
+    "title",
+    "chapters",
+    "quiz"
+  ]
+}
