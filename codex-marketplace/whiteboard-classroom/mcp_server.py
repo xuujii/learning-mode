@@ -3,6 +3,7 @@ import asyncio
 import importlib
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import uuid
@@ -14,13 +15,30 @@ from mcp.server.stdio import stdio_server
 
 
 CHECKPOINT_PROPERTIES = {
+    "action_progress": {"type":"array","maxItems":24,"items":{"type":"number","minimum":0,"maximum":1},
+                        "description":"暂停追问中复制的逐动作进度，获取上下文和发布续讲都要原样传入。"},
     "chapter": {"type": "integer", "minimum": 1, "description": "沿用第几章结束的白板，从 1 开始。省略时取最后一章。"},
     "beat": {"type": "integer", "minimum": 1, "description": "沿用该章的第几幕，从 1 开始。省略时取该章最后一幕。"},
 }
 LESSON_ID = {"type": "string", "pattern": "^(gpu|[a-f0-9]{32})$"}
 
 
-def checkpoint(plan, chapter=None, beat=None):
+def freeze(action, fraction):
+    import math
+    if action["kind"] in {"travel", "bar"}:
+        points = action["points"]
+        lengths = [math.dist(a,b) for a,b in zip(points,points[1:])]
+        distance = fraction * sum(lengths)
+        for a,b,length in zip(points,points[1:],lengths):
+            if distance <= length:
+                f = distance / (length or 1)
+                pos = [round(x+(y-x)*f,5) for x,y in zip(a,b)]
+                return {**action,"points":[pos,pos],"frozen_progress":fraction}
+            distance -= length
+    return {**action,"frozen_progress":fraction}
+
+
+def checkpoint(plan, chapter=None, beat=None, action_progress=None):
     chapters = plan["chapters"]
     chapter = len(chapters) if chapter is None else chapter
     if not 1 <= chapter <= len(chapters):
@@ -39,8 +57,16 @@ def checkpoint(plan, chapter=None, beat=None):
                 if scene.get("new_page"):
                     inherited = []
                 inherited.extend(action for action in scene["actions"] if action["kind"] != "travel" or action.get("object_id"))
+    if beats[page_start].get("new_page"):
+        inherited = []
+    if action_progress is not None:
+        actions = visible_beats[-1]["actions"]
+        if len(actions) != len(action_progress) or any(not 0 <= p <= 1 for p in action_progress):
+            raise ValueError("动作进度必须与所选幕一一对应，取值为 0 到 1。")
+        visible_beats[-1] = {"actions":[freeze(a,p) if p<1 else a
+                                         for a,p in zip(actions,action_progress) if p>0]}
     opening = inherited + [
-        action for entry in visible_beats for action in entry["actions"] if action["kind"] != "travel" or action.get("object_id")
+        action for entry in visible_beats for action in entry["actions"] if action["kind"] != "travel" or action.get("object_id") or action.get("frozen_progress")
     ]
     # Only the last position of a persistent object is visible at the checkpoint.
     stable = []
@@ -51,7 +77,7 @@ def checkpoint(plan, chapter=None, beat=None):
             if identity in seen:
                 continue
             seen.add(identity)
-        if action["kind"] == "travel":
+        if action["kind"] in {"travel", "bar"}:
             end = action["points"][-1]
             action = {**action, "cue": "", "points": [end, end]}
         stable.append(action)
@@ -95,12 +121,21 @@ def create_server(classroom):
                 annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
             ),
             types.Tool(
+                name="estimate_narration",
+                description="预估配音需合成的句段和计费字符，不请求语音服务，不扣费。",
+                inputSchema={"type":"object","properties":{"lesson":lesson_schema},
+                             "required":["lesson"],"additionalProperties":False},
+                annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+            ),
+            types.Tool(
                 name="publish_lesson",
                 description=(
                     "把当前对话编排的中文分镜生成可播放的本地白板漫画。成功后在聊天中提供返回的 "
                     "playback_path（Markdown 绝对文件路径），保留 lesson_id 供用户追问。"
+                    "已配置时自动使用团子 3.0 配音；若 voice_status 提示配音未生成，告知用户原因。"
                     "跟进上一讲时传入 previous_lesson_id，使用 get_lesson_context 确定 chapter 和 beat，"
-                    "只写续讲需要的新分镜。课长由内容决定，逐步讲清复杂过程。\n" + web_article.GUIDE + "\n" + guide
+                    "有 action_progress 时两个工具都须传入。只写续讲需要的新分镜。提供 video_path 和 map_paths（如已导出）。课长由内容决定，逐步讲清复杂过程。查看返回的 layout_review；"
+                    "如有 issues，调整对应幕的标签、路线或分页后再交付。\n" + web_article.GUIDE + "\n" + guide
                 ),
                 inputSchema={
                     "type": "object",
@@ -115,19 +150,20 @@ def create_server(classroom):
                     "required": ["lesson"],
                     "additionalProperties": False,
                 },
-                annotations=types.ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False),
+                annotations=types.ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True),
             ),
         ]
 
-    def get_lesson_context(lesson_id, chapter=None, beat=None):
+    def get_lesson_context(lesson_id, chapter=None, beat=None, action_progress=None):
         plan = read_lesson(lesson_id)
-        chapter, beat, opening = checkpoint(plan, chapter, beat)
+        chapter, beat, opening = checkpoint(plan, chapter, beat, action_progress)
         return {
             "lesson_id": lesson_id,
             "title": plan["title"],
             **article_context(plan),
             "chapter": chapter,
             "beat": beat,
+            **({"action_progress":action_progress} if action_progress is not None else {}),
             "outline": [
                 {
                     "title": entry["title"],
@@ -145,22 +181,25 @@ def create_server(classroom):
         return {"article": article, "article_progress": web_article.progress(comics, article)}
 
     def result(lesson_id, lesson):
+        player = comics / lesson_id / "index.html"
         return {
             "lesson_id": lesson_id, "title": lesson["title"],
-            "playback_path": (comics / lesson_id / "index.html").as_posix(),
-            "duration_seconds": lesson["duration"],
+            "playback_path": player.as_posix(),
+            **classroom.export_media(player),
+            "duration_seconds": lesson.get("voice_duration", lesson["duration"]),
+            "voice_status": lesson.get("voice_status", {"status": "not_generated"}),
             "chapters": [entry["title"] for entry in lesson["chapters"]],
             **({"previous": lesson["previous"]} if "previous" in lesson else {}),
             **article_context(lesson),
         }
 
     def publish_lesson(lesson, previous_lesson_id=None, chapter=None, beat=None,
-                       article=None, series_lesson_id=None, topic_number=None):
+                       article=None, series_lesson_id=None, topic_number=None, action_progress=None):
         if sum(value is not None for value in (previous_lesson_id, article, series_lesson_id)) > 1:
             raise ValueError("请选择新文章、系列课题或当前一幕的补讲。")
         if (series_lesson_id is None) != (topic_number is None):
             raise ValueError("继续系列时需要课程编号和课题序号。")
-        if previous_lesson_id is None and (chapter is not None or beat is not None):
+        if previous_lesson_id is None and (chapter is not None or beat is not None or action_progress is not None):
             raise ValueError("指定承接的位置时，需要提供上一讲的课程编号。")
         lesson_id = uuid.uuid4().hex
         if article is not None:
@@ -181,16 +220,28 @@ def create_server(classroom):
             previous = read_lesson(previous_lesson_id)
             if "article" in previous:
                 lesson["article"] = previous["article"]
-            chapter, beat, opening = checkpoint(previous, chapter, beat)
+            chapter, beat, opening = checkpoint(previous, chapter, beat, action_progress)
             lesson["opening"] = opening
             lesson["previous"] = {"lesson_id": previous_lesson_id, "chapter": chapter, "beat": beat}
 
+            if action_progress is not None:
+                lesson["previous"]["action_progress"] = action_progress
         classroom.build_timeline(lesson)
-        html = classroom.standalone_page(lesson, lesson_id=lesson_id)
+        audio, track, status = classroom.prepare_narration(lesson)
+        lesson["voice_status"] = status
+        if track:
+            lesson["voice_duration"] = track["duration"]
+            lesson["voice_track"] = track
         comics.mkdir(parents=True, exist_ok=True)
         target = comics / lesson_id
         with tempfile.TemporaryDirectory(prefix=".draft-", dir=comics) as draft:
             draft_path = Path(draft)
+            offline = None
+            if track:
+                narration = draft_path / "narration.wav"
+                shutil.copyfile(audio, narration)
+                offline = {**track, "url": narration.name}
+            html = classroom.standalone_page(lesson, soundtrack=offline, lesson_id=lesson_id)
             (draft_path / "lesson.json").write_text(json.dumps(lesson, ensure_ascii=False), encoding="utf-8")
             (draft_path / "index.html").write_text(html, encoding="utf-8")
             if article is not None:
@@ -209,8 +260,11 @@ def create_server(classroom):
     async def call_tool(name, arguments):
         if name == "get_lesson_context":
             return get_lesson_context(**arguments)
+        if name == "estimate_narration":
+            classroom.validate(arguments["lesson"])
+            return classroom.voice_usage(arguments["lesson"])
         if name == "publish_lesson":
-            return publish_lesson(**arguments)
+            return await asyncio.to_thread(publish_lesson, **arguments)
         raise ValueError(f"未知工具：{name}")
 
     return server

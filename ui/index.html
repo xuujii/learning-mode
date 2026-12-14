@@ -16,7 +16,7 @@
   <main>
     <div class="lesson-top">
       <h1 id="title">一块数据，两趟路</h1>
-      <label class="library">课程库 <select id="library" aria-label="选择课程"></select></label>
+      <label class="library"><input id="search" type="search" placeholder="搜索课程" aria-label="搜索课程"> <select id="library" aria-label="选择课程"></select></label>
     </div>
     <div class="layout">
       <section class="player" aria-label="白板播放器">
@@ -33,6 +33,15 @@
           <button id="review-back" type="button">返回总览</button>
           <button id="review-replay" type="button">从这页重播</button>
         </div>
+        <div class="controls" id="map-nav" hidden>
+          <button id="map-prev" type="button">上一页</button><span id="map-count"></span>
+          <button id="map-next" type="button">下一页</button>
+        </div>
+        <section id="predict" hidden>
+          <strong id="prompt"></strong>
+          <button id="guess" type="button">看答案</button>
+          <button id="continue" type="button">接着看</button>
+        </section>
         <div id="caption" class="caption"></div>
         <div class="controls" aria-label="播放控制">
           <button id="play" type="button" disabled>播放</button>
@@ -44,11 +53,13 @@
             <option value="1.25">1.25 倍</option>
             <option value="1.5">1.5 倍</option>
           </select>
+          <button id="map" type="button">知识图</button>
           <button id="ask-shot" type="button" hidden>追问这一幕</button>
           <button id="fullscreen" type="button" hidden>全屏</button>
         </div>
         <div id="ask-panel" hidden>
           <textarea id="ask-text" rows="2" readonly aria-label="当前分镜的追问提示"></textarea>
+          <button id="reframe" type="button">换个例子讲</button>
           <span id="ask-status" role="status"></span>
         </div>
         <div class="voice-controls" aria-label="语音包">
@@ -56,6 +67,7 @@
           <select id="voice"><option value="">仅字幕</option></select>
           <button id="preview-voice" type="button" disabled>试听</button>
           <button id="apply-voice" type="button" disabled>应用到本课</button>
+          <span id="downloads"></span>
           <span id="voice-status" role="status">当前仅字幕</span>
           <a class="voice-link" href="https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh" target="_blank" rel="noopener noreferrer">官方试听</a>
         </div>
@@ -64,8 +76,8 @@
           <form id="voice-settings">
             <label for="voice-key">火山引擎语音 API Key</label>
             <input id="voice-key" type="password" autocomplete="off" maxlength="512" required>
-            <button type="submit">保存到本次会话</button>
-            <p>生成配音时会把台词发送给火山引擎。密钥仅在本次启动期间有效。</p>
+            <button type="submit">验证并保存</button>
+            <p>验证成功后，新课会自动将旁白发送给火山引擎合成语音。Windows 会为当前用户加密保存密钥，其他系统可用 DOUBAO_VOICE_API_KEY 持续配置。</p>
             <a class="voice-link" href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noopener noreferrer">打开火山引擎 API Key 管理</a>
           </form>
         </details>
@@ -75,12 +87,17 @@
       <aside>
         <section class="chapters-panel" aria-labelledby="chapters-title">
           <h2 id="chapters-title">章节</h2>
+          <div class="study" id="study"></div>
           <ol id="chapters"></ol>
         </section>
         <form id="new-lesson">
           <label for="topic">下一堂想学什么？</label>
           <textarea id="topic" minlength="2" maxlength="360" rows="2" required placeholder="例如，为什么月球总是同一面对着地球？"></textarea>
-          <button id="generate" type="submit">生成字幕漫画</button>
+          <select id="style" aria-label="讲解方式">
+            <option>自动选择讲法</option><option>先建立直觉</option><option>结合真实硬件</option>
+            <option>一步步手算</option><option>追踪源码</option><option>重点复习</option>
+          </select>
+          <button id="generate" type="submit">生成漫画课</button>
           <p id="status" role="status">新主题由已登录的 Codex 生成，课程保存在本机。</p>
         </form>
       </aside>
@@ -103,6 +120,7 @@
     <section id="quiz" class="quiz" hidden aria-labelledby="question">
       <h2 id="question"></h2>
       <div id="options"></div>
+      <button id="retry-chapter" hidden type="button">重看相关章节</button>
       <p id="answer" aria-live="polite"></p>
     </section>
   </main>

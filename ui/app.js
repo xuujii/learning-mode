@@ -11,6 +11,8 @@ const palette = { ink: "#233128", blue: "#356492", red: "#bd462e" };
 const paper = "#faf8ef";
 const textLayouts = new WeakMap();
 const textStyles = {
+  gpu:[20,-67],ram:[20,-67],rack:[18,-76],switch:[18,-56],packet:[18,-41],
+  matrix:[18,-61],scientist:[18,-76],puzzled:[18,-76],clock:[18,-58],queue:[18,-46],
   label: [23, 0],
   bubble: [17, 6],
   tile: [16, 6],
@@ -160,7 +162,7 @@ function wrapText(text, maxWidth) {
   return lines;
 }
 
-function placeText(action, occupied, outlines, cell) {
+function placeText(action, occupied, outlines, cell, routes) {
   const [normalSize, offset] = textStyles[action.kind];
   const attached = isAttached(action);
   const region = cell ?? {left: 0, right: boardWidth, top: 0, bottom: boardHeight};
@@ -206,10 +208,11 @@ function placeText(action, occupied, outlines, cell) {
     const collisions = occupied.filter(other => overlaps(box, other)).length;
     const crossings = outlines.filter(path => path.some((point, index) =>
       index > 0 && crossesLine(glyphs, path[index - 1], point))).length;
-    const placed = {...spec, text: action.text, x, y, box, attached};
-    if (!collisions && !crossings) return placed;
+    const traffic = routes.filter(route => routeCrossesBox(route, box)).length;
+    const placed = {...spec, text: action.text, x, y, box, attached, crowded: !!(collisions || crossings)};
+    if (!collisions && !crossings && !traffic) return placed;
     // If every spot is busy, keep a boxed label in its own cell.
-    const penalty = collisions * 100 + crossings * 10 + (Math.abs(dx) + Math.abs(dy)) * .01;
+    const penalty = collisions * 100 + crossings * 10 + traffic * 5 + (Math.abs(dx) + Math.abs(dy)) * .01;
     if (penalty < lowestPenalty) {
       lowestPenalty = penalty;
       fallback = placed;
@@ -222,6 +225,19 @@ function placeText(action, occupied, outlines, cell) {
       for (const spec of variants) {
         const placed = candidate(dx * distance, dy * distance, spec);
         if (placed) return placed;
+      }
+    }
+  }
+  // Look beyond the eight rays for a free spot in a crowded diagram.
+  if (fallback && !attached && !cell) {
+    for (let radius=24; radius<=192; radius+=24) {
+      for (let d=-radius+12; d<radius; d+=24) {
+        for (const [dx,dy] of [[d,radius],[d,-radius],[radius,d],[-radius,d]]) {
+          for (const spec of variants) {
+            const placed = candidate(dx,dy,spec);
+            if (placed) return placed;
+          }
+        }
       }
     }
   }
@@ -254,9 +270,76 @@ function crossesLine(box, [x1,y1], [x2,y2]) {
 
 function shapeFor(action, position) {
   const {kind} = action;
-  if (kind === "label" || kind === "travel") return [];
+  if (kind === "label" || kind === "travel" || kind === "bar") return [];
   const shape = position?.attached ? {...action, x: position.x, y: position.y - position.offset} : action;
   return pathsFor(shape, position?.tileHalfWidth, position?.innerHalfHeight);
+}
+
+function routeCrossesBox(route, box) {
+  const corridor = {left:box.left-route.half, right:box.right+route.half,
+    top:box.top-18, bottom:box.bottom+18};
+  return route.points.some((end, i) => i > 0 && crossesLine(corridor, route.points[i-1], end));
+}
+
+function travelHalfWidth(action) {
+  return Math.max(16, Math.ceil(measuredWidth(action.text, 17, 160) / 2) + 6);
+}
+
+// A fixed offset for the entire trip avoids jumping as the label passes a node.
+// Keep the logical path unchanged for follow-up questions.
+function fitBadge(action, boxes) {
+  const half = travelHalfWidth(action)+3;
+  const fits = (dx,dy,path=action.points) => {
+    const points=path.map(([x,y])=>[x+dx,y+dy]);
+    return points.every(([x,y])=>x>=half && x<=900-half && y>=18 && y<=502)
+      && !boxes.some(box=>routeCrossesBox({points,half},box));
+  };
+  if (fits(0,0)) return action.points;
+  for (let r=6;r<=96;r+=6) {
+    for (let d=0;d<=r;d+=6) {
+      for (const sign of [-1,1]) {
+        for (const offset of [[d,-r],[-d,r],[r,d],[-r,-d]]) {
+          const [dx,dy]=offset.map(v=>v*sign);
+          if (fits(dx,dy)) return action.points.map(([x,y])=>[x+dx,y+dy]);
+        }
+      }
+    }
+  }
+  // A long route may have a clear start and end but cross a single table cell.
+  // Move only the obstructed segment, leaving the other turns in place.
+  for(let r=6;r<=60;r+=6) {
+    for(let i=1;i+2<action.points.length;i++) {
+      for(const [dx,dy] of [[0,r],[0,-r],[r,0],[-r,0]]) {
+        const moved=action.points.map(([x,y],j)=>j===i||j===i+1?[x+dx,y+dy]:[x,y]);
+        if(fits(0,0,moved)) return moved;
+      }
+    }
+  }
+  return action.points;
+}
+
+function badgePosition(action, progress, layout) {
+  return travelPosition(layout.pictures.get(action).badgePath,progress);
+}
+
+function drawMotion(action, progress, layout, labels) {
+  if (progress>=1 || action.frozen_progress) return;
+  const [x,y]=badgePosition(action,progress,layout);
+  const [u,v]=badgePosition(action,Math.max(0,progress-.22),layout);
+  const length=Math.hypot(u-x,v-y);
+  if (length<travelHalfWidth(action)+12) return;
+  const end=travelHalfWidth(action)+5;
+  const heading=Math.atan2(v-y,u-x);
+  const visible = (a,b) => !labels.some(label=>crossesLine(label.position.box,a,b));
+  pen.save();
+  pen.globalAlpha *= .52;
+  pen.lineWidth=2.4;
+  for(const d of [-6,0,6]) {
+    const point = t=>[x+t*Math.cos(heading)-d*Math.sin(heading),y+t*Math.sin(heading)+d*Math.cos(heading)];
+    const from=point(end), to=point(Math.min(length,end+(d ? 21 : 36)));
+    if(visible(from,to)) strokes([[from,to]],1);
+  }
+  pen.restore();
 }
 
 function boardLayout(plan, chapter, focused = false) {
@@ -267,7 +350,13 @@ function boardLayout(plan, chapter, focused = false) {
   const outlines = [];
   const sections = [chapter];
   const actions = [...chapter.opening, ...chapter.beats.flatMap(beat => beat.actions)];
+  const routes = actions.filter(a => a.kind === "travel")
+    .map(a => ({points:a.points, half:travelHalfWidth(a)+3, id:a.object_id}));
   for (const action of actions) {
+    if (action.kind === "bar") {
+      occupied.push(boundsOf([[action.x,action.y], ...action.points], 11));
+      continue;
+    }
     if (action.text && (action.kind === "tile" || action.kind === "bubble")) continue;
     const paths = shapeFor(action);
     if (Object.hasOwn(objectDrawings, action.kind) || ["chip", "stack", "character"].includes(action.kind)) {
@@ -286,7 +375,8 @@ function boardLayout(plan, chapter, focused = false) {
   const placementPriority = a => (cellByLabel.get(a) ? 2 : isAttached(a) ? 1 : 0);
   labels.sort((a, b) => placementPriority(b) - placementPriority(a));
   for (const action of labels) {
-    const position = placeText(action, occupied, outlines, cellByLabel.get(action));
+    const position = placeText(action, occupied, outlines, cellByLabel.get(action),
+      routes.filter(r => !action.object_id || r.id !== action.object_id));
     if (position) {
       positions.set(action, position);
       occupied.push(position.box);
@@ -296,12 +386,17 @@ function boardLayout(plan, chapter, focused = false) {
     const position = positions.get(action);
     const paths = shapeFor(action, position);
     let shapeBounds = boundsOf(paths.flat(), 2);
+    let badgePath;
+    if (action.kind === "bar") shapeBounds = boundsOf([[action.x,action.y], ...action.points], 11);
     if (action.kind === "travel") {
-      const route = boundsOf(action.points);
-      const half = Math.max(16, Math.ceil(measuredWidth(action.text, 17, 160) / 2) + 6);
+      const boxes = labels.filter(a=>!action.object_id || a.object_id!==action.object_id)
+        .map(a=>positions.get(a)?.box).filter(Boolean);
+      badgePath = fitBadge(action,boxes);
+      const route = boundsOf(badgePath);
+      const half = travelHalfWidth(action);
       shapeBounds = {left:route.left-half, right:route.right+half, top:route.top-16, bottom:route.bottom+16};
     }
-    pictures.set(action,{paths, bounds:unionBounds([shapeBounds, position?.box])});
+    pictures.set(action,{paths,badgePath, bounds:unionBounds([shapeBounds, position?.box])});
   }
   const focus = new WeakMap(sections.map(section => [
     section, unionBounds(section.beats.flatMap(beat =>
@@ -313,6 +408,37 @@ function boardLayout(plan, chapter, focused = false) {
 }
 
 const objectDrawings = {
+  gpu: () => [outline(-65,-36,64,31), ...[-31,30].flatMap(x => [
+    oval(x,-3,24,24),oval(x,-3,5,5),
+    ...Array.from({length:6},(_,i)=>{
+      const angle=i*Math.PI/3;
+      return [[x+6*Math.cos(angle),-3+6*Math.sin(angle)],
+        [x+16*Math.cos(angle+.35),-3+16*Math.sin(angle+.35)],
+        [x+19*Math.cos(angle+.8),-3+19*Math.sin(angle+.8)]];
+    })]), outline(-42,32,30,40), [[-71,-43],[-65,-43],[-65,40]]],
+  ram: () => [outline(-70,-26,70,25), ...[-55,-25,5,35].map(x=>outline(x,-15,x+21,11)),
+    ...Array.from({length:12},(_,i)=>[[-57+i*10,17],[-57+i*10,24]])],
+  rack: () => [outline(-46,-60,46,58), ...[-49,-14,21].flatMap(y=>[
+    outline(-36,y,36,y+24),oval(-25,y+12,3,3),[[-11,y+12],[25,y+12]]])],
+  switch: () => [outline(-65,-21,65,24),[[-65,-21],[-46,-40],[53,-40],[65,-21]],
+    ...[-54,-26,2,30].map(x=>outline(x,-10,x+19,9)),[[-45,25],[-45,40],[-13,40]]],
+  packet: () => [outline(-38,-26,38,26),[[-36,-23],[0,4],[36,-23]],[[-36,25],[-10,-3]],[[36,25],[10,-3]]],
+  matrix: () => [[[-36,-47],[-49,-47],[-49,47],[-36,47]],[[36,-47],[49,-47],[49,47],[36,47]],
+    ...[-27,0,27].flatMap(x=>[-27,0,27].map(y=>outline(x-7,y-7,x+7,y+7)))],
+  queue: () => [[[-63,-30],[-63,25],[62,25],[62,-30]],...[-54,-17,20].map(x=>outline(x,-17,x+30,17))],
+  clock: () => [oval(0,0,41,41),[[0,-30],[0,0],[21,11]],...[0,1,2,3].map(i=>{
+    const a=i*Math.PI/2;
+    return [[34*Math.cos(a),34*Math.sin(a)],[40*Math.cos(a),40*Math.sin(a)]];
+  })],
+  scientist: () => [oval(0,-15,35,32),[[-32,-30],[-39,-54],[-12,-45],[3,-59],[24,-44],[38,-47],[34,-29]],
+    oval(-14,-18,11,9),oval(14,-18,11,9),[[-3,-18],[3,-18]],[[-7,-4],[0,0],[10,-5]],
+    [[-15,15],[-32,54],[31,54],[15,15]],[[21,28],[47,18],[58,-5]],[[50,5],[73,-49]],
+    [[-23,33],[-42,23],[-38,14]]],
+  puzzled: () => [oval(0,-11,35,33),[[-21,-21],[-11,-26]],[[10,-25],[21,-18]],
+    [[-14,-13],[-14,-8]],[[15,-14],[15,-9]],[[-8,7],[0,2],[10,6]],
+    [[-15,19],[-33,56],[33,56],[15,19]],[[22,35],[48,11],[33,-20]],
+    [[40,-51],[49,-61],[61,-57],[64,-47],[53,-37],[53,-31]],[[53,-22],[53,-20]]],
+
   scissors: () => [oval(-31,-17,13,11), oval(-31,19,13,11), [[-19,-13],[2,0],[45,29],[35,25],[-18,11]],
     [[-19,14],[2,0],[44,-28],[31,-24],[-18,-10]], oval(2,0,3,3)],
   cart: () => [[[-56,-39],[-44,-40],[-33,20],[48,20],[54,12],[-29,12]],
@@ -373,22 +499,34 @@ function pathsFor(action, tileHalfWidth = 17, innerHalfHeight) {
     [[x-24,y+47],[x-52,y+53],[x-59,y+37]]];
 }
 
+function travelPosition(stops, progress) {
+  const lengths = stops.slice(1).map(([x, y], i) => Math.hypot(x - stops[i][0], y - stops[i][1]));
+  let distance = progress * lengths.reduce((sum, value) => sum + value, 0);
+  let i = 0;
+  while (i < lengths.length - 1 && distance > lengths[i]) distance -= lengths[i++];
+  const fraction = unit(distance / (lengths[i] || 1));
+  return [mix(stops[i][0], stops[i+1][0], fraction), mix(stops[i][1], stops[i+1][1], fraction)];
+}
+
 function drawAction(action, progress, layout, visibleText) {
   const picture = layout.pictures.get(action);
   pen.strokeStyle = palette[action.color];
   pen.fillStyle = palette[action.color];
   pen.lineWidth = action.kind === "box" ? 2.5 : 3.8;
   const { kind, text } = action;
+  if (kind === "bar") {
+    const tip = mix(action.points[0][0], action.points[1][0], progress);
+    pen.save();
+    pen.globalAlpha *= .78;
+    pen.fillRect(action.x, action.y - 9, tip - action.x, 18);
+    pen.restore();
+    pen.fillRect(action.x - 1, action.y - 11, 2, 22);
+    return;
+  }
   if (kind === "travel") {
     if (progress === 1 && !action.object_id) return;
-    const stops = action.points;
-    const lengths = stops.slice(1).map(([x, y], i) => Math.hypot(x - stops[i][0], y - stops[i][1]));
-    let distance = progress * lengths.reduce((sum, value) => sum + value, 0);
-    let i = 0;
-    while (i < lengths.length - 1 && distance > lengths[i]) distance -= lengths[i++];
-    const fraction = unit(distance / (lengths[i] || 1));
-    const px = mix(stops[i][0], stops[i+1][0], fraction);
-    const py = mix(stops[i][1], stops[i+1][1], fraction);
+    drawMotion(action,progress,layout,visibleText);
+    const [px, py] = badgePosition(action,progress,layout);
     const width = measuredWidth(text, 17, 160);
     const halfWidth = Math.max(16, Math.ceil(width / 2) + 6);
     const tag = textBox(px, py, halfWidth + 3, 18, 18);
@@ -407,7 +545,8 @@ function drawAction(action, progress, layout, visibleText) {
     return;
   }
   if (kind !== "label") {
-    const colors = {chip:"#cde3da", stack:"#cde3da", crate:"#f2d095", document:"#f4e4b9",
+    const colors = {gpu:"#badbcf",ram:"#b8d4ba",rack:"#c9dce7",packet:"#f6d18a",
+      switch:"#cde3da",scientist:"#f3d4b1",puzzled:"#f3d4b1",clock:"#f7dfb3",chip:"#cde3da", stack:"#cde3da", crate:"#f2d095", document:"#f4e4b9",
       character:"#f3d4b1", hourglass:"#f7dfb3", dial:"#cedeea", tile:"#dbe7eb"};
     if (colors[kind] && picture.paths[0] && progress > .55) {
       pen.save();
@@ -461,7 +600,7 @@ function clearBoard() {
 
 const mix = (a, b, amount) => a + (b - a) * amount;
 const wholeBoard = [450, 260, 100];
-const actionWeight = action => action.kind === "travel" ? 4 : action.kind === "character" ? 2 : 1;
+const actionWeight = action => action.kind === "travel" ? 4 : ["character", "bar"].includes(action.kind) ? 2 : 1;
 
 const pageCache = new WeakMap();
 let reviewSheet = 0;
@@ -480,7 +619,7 @@ function lessonPages(plan) {
     for (const [index, beat] of chapter.beats.entries()) {
       if (!index || beat.new_page) {
         pages.push({title: beat.page_title || chapter.title, beats: [],
-          opening: !pages.length || (legacyShared && !index) ? inherited : []});
+          opening: !beat.new_page && (!pages.length || (legacyShared && !index)) ? inherited : []});
       }
       pages.at(-1).beats.push(beat);
     }
@@ -505,12 +644,19 @@ function actionClock(beat) {
     groups.get(cue).push(action);
   }
   const names = [...groups.keys()].sort((a,b) => (a ? text.indexOf(a) : -1) - (b ? text.indexOf(b) : -1));
-  const onset = cue => cue ? (beat.anchors?.[cue] ?? end * Math.max(0,text.indexOf(cue)) / Math.max(1,text.length)) : 0;
+  const intro = beat.map_seconds || 0;
+  const onset = cue => cue ? (beat.anchors?.[cue] ??
+    intro + (end-intro) * Math.max(0,text.indexOf(cue)) / Math.max(1,text.length)) : intro;
   const clock = new Map();
   names.forEach((cue,index) => {
-    const start = onset(cue);
-    const stop = index + 1 < names.length ? onset(names[index+1]) : end;
-    const span = cue ? Math.max(.12, (stop - start) * .78) : Math.max(.12,Math.min(beat.reveal,stop || .55));
+    // An unanchored setup and a cue at character zero share the same speech onset.
+    const setup = names[0] === "" && names.length>1 && onset(names[1])-intro<.24;
+    const boundary = setup ? intro + ((names.length>2 ? onset(names[2]) : end)-intro)*.28 : 0;
+    const start = setup && index===1 ? boundary : onset(cue);
+    const stop = setup && index===0 ? boundary : index + 1 < names.length ? onset(names[index+1]) : end;
+    const available = Math.max(.01, stop - start);
+    const span = cue ? available * .86 : beat.speechEnd && names.length === 1
+      ? available * .88 : Math.min(beat.reveal, available || .55);
     const group = groups.get(cue);
     const total = group.reduce((sum,a) => sum + actionWeight(a), 0);
     let cursor = start;
@@ -525,7 +671,7 @@ function actionClock(beat) {
 }
 
 function pageEntries(page, current, moment, complete) {
-  const entries = page.opening.map(action => ({action, progress:1}));
+  const entries = page.opening.map(action => ({action, progress:action.frozen_progress ?? 1}));
   for (const beat of page.beats.slice(0,current+1)) {
     const clock = actionClock(beat);
     for (const action of beat.actions) {
@@ -537,14 +683,55 @@ function pageEntries(page, current, moment, complete) {
   return entries;
 }
 
-function paintPage(page, current, moment, area, complete = false) {
-  const layout = boardLayout(lesson, page, true);
-  const entries = pageEntries(page, current, moment, complete);
+function visibleEntries(entries) {
   const latest = new Map();
   for (const entry of entries) {
     if (entry.action.object_id && entry.progress > 0) latest.set(entry.action.object_id, entry);
   }
-  const visible = entries.filter(entry => !entry.action.object_id || latest.get(entry.action.object_id) === entry);
+  return entries.filter(entry => entry.progress > 0 &&
+    (!entry.action.object_id || latest.get(entry.action.object_id) === entry));
+}
+
+function auditLayout(plan) {
+  const issues = new Set();
+  let frames = 0;
+  for (const [pi, page] of lessonPages(plan).entries()) {
+    const layout = boardLayout(plan, page, true);
+    for (const [bi, beat] of page.beats.entries()) {
+      const note = message => issues.add(`第${pi+1}页第${bi+1}幕 · ${message}`);
+      const moments = new Set([beat.duration]);
+      for (const tick of actionClock(beat).values()) {
+        for (const t of [.1,.5,.9,1]) moments.add(Math.min(beat.duration, tick.start + t * tick.duration));
+      }
+      for (const moment of moments) {
+        frames++;
+        const visible = visibleEntries(pageEntries(page, bi, beat.start + moment, false));
+        const labels = [];
+        for (const {action, progress} of visible) {
+          if (!action.text || !Object.hasOwn(textStyles, action.kind) ||
+              (action.kind !== "label" && progress <= .6)) continue;
+          const p = layout.positions.get(action);
+          if (!p || p.crowded) note(`「${action.text}」排版空间不足`);
+          if (p) labels.push(p);
+        }
+        for (const {action, progress} of visible) {
+          if (action.kind !== "travel" || (progress === 1 && !action.object_id)) continue;
+          const [x,y] = badgePosition(action,progress,layout);
+          const tag = textBox(x, y, travelHalfWidth(action)+3, 18, 18);
+          if (tag.left < 0 || tag.right > boardWidth || tag.top < 0 || tag.bottom > boardHeight)
+            note(`移动物件「${action.text}」碰到边缘`);
+          for (const label of labels) if (overlaps(tag, label.box)) note(`移动路径穿过「${label.text}」`);
+        }
+      }
+    }
+  }
+  return {frames, issues:[...issues]};
+}
+
+function paintPage(page, current, moment, area, complete = false) {
+  const layout = boardLayout(lesson, page, true);
+  const entries = pageEntries(page, current, moment, complete);
+  const visible = visibleEntries(entries);
   // Reserve the complete shot before its first stroke to keep the camera steady.
   const bounds = unionBounds(entries.map(({action}) => layout.pictures.get(action).bounds));
   if (!bounds) return;
@@ -639,7 +826,21 @@ function draw(timestamp = performance.now()) {
   $("#review-grid").hidden = true;
   $("#review-detail").hidden = !detail;
   $("#ask-shot").hidden = playing || preview || finished;
-  if (detail) {
+  const intro = !finished && beat.map_seconds > 0 && time < beat.start + beat.map_seconds;
+  mapShowing = mapOpen || (preview && lesson.chapters.length>1) || intro;
+  $(".player").classList.toggle("map-view",mapShowing);
+  $("#map").textContent = mapOpen ? "返回画面" : "知识图";
+  $("#map-nav").hidden = !(mapShowing && pagesOfMap()>1 && (mapOpen || preview));
+  if (mapShowing) {
+    if (!mapOpen && !preview) mapSheet = Math.floor(chapterIndex/mapSize);
+    mapSheet = Math.max(0,Math.min(mapSheet,pagesOfMap()-1));
+    $("#map-count").textContent = (mapSheet+1) + " / " + pagesOfMap();
+    $("#map-prev").disabled = !mapSheet;
+    $("#map-next").disabled = mapSheet>=pagesOfMap()-1;
+    $("#review-nav").hidden = $("#review-detail").hidden = $("#ask-shot").hidden = $("#ask-panel").hidden = true;
+    mapRows = paintKnowledge(preview || finished ? -1 : chapterIndex,mapSheet,finished || mapOpen);
+    caption = preview || mapOpen ? "点击章节，从这里开始" : chapter.title;
+  } else if (detail) {
     $("#review-nav").hidden = true;
     paintPage(detail, detail.beats.length-1, Infinity, {x:0,y:0,w:900,h:520}, true);
     caption = detail.title;
@@ -652,6 +853,13 @@ function draw(timestamp = performance.now()) {
     $("#review-nav").hidden = true;
     paintPage(page, current, time, {x:0,y:0,w:900,h:520}, preview);
   }
+  if (playing && !mapShowing && chapter.prediction && !answered.has(chapterIndex)
+      && beat === chapter.beats[0] && time - beat.start < (beat.map_seconds || 0) + .35) {
+    answered.add(chapterIndex);
+    setPlaying(false);
+    $("#prompt").textContent = chapter.prediction;
+    $("#guess").hidden = $("#predict").hidden = false;
+  }
   const ref = [courseId,chapterIndex,chapter.beats.indexOf(beat),time,finished,playing].join("/");
   if (shotReference !== ref) $("#ask-panel").hidden = true;
   shotReference = ref;
@@ -662,8 +870,9 @@ function draw(timestamp = performance.now()) {
   if (activeChapter !== chapterIndex) {
     chapterButtons.forEach((button, i) => button.setAttribute("aria-current", String(i === chapterIndex)));
     activeChapter = chapterIndex;
+    updateStudy();
   }
-  $("#quiz").hidden = chapterIndex !== lesson.chapters.length - 1;
+  $("#quiz").hidden = !finished;
   $("#seek").value = time;
   $("#time").textContent = formatTime(time) + " / " + formatTime(lesson.duration);
   if (playing) invalidate();
@@ -686,9 +895,12 @@ async function fetchJson(url, options) {
 }
 
 function play() {
+  mapOpen = false;
+  $("#predict").hidden = true;
   if (!lesson) return;
   stopPreview();
   $("#start").hidden = true;
+  updateStudy();
   if (time >= lesson.duration) seekTo(0);
   setPlaying(true);
   if (activeVoice) {
@@ -702,6 +914,7 @@ function play() {
 }
 
 function setPlaying(value) {
+  if (!value && playing) savePosition();
   if (!value) narration.pause();
   playing = value;
   lastFrame = performance.now();
@@ -710,6 +923,8 @@ function setPlaying(value) {
 }
 
 function seekTo(seconds) {
+  mapOpen = false;
+  $("#predict").hidden = true;
   time = seconds;
   lastFrame = performance.now();
   if (activeVoice) {
@@ -818,6 +1033,7 @@ function setCourse(id, next, request = courseRequest) {
   if (request !== courseRequest) return;
   voiceRequest++;
   stopPreview();
+  if (playing) setPlaying(false);
   courseId = id;
   reviewGridKey = "";
   enlargedPage = null;
@@ -865,10 +1081,38 @@ function setCourse(id, next, request = courseRequest) {
     button.textContent = option;
     button.onclick = () => {
       for (const choice of $("#options").children) choice.setAttribute("aria-pressed", String(choice === button));
+      $("#retry-chapter").hidden = index === quiz.answer;
       $("#answer").textContent = (index === quiz.answer ? "答对了。 " : "再想一步。 ") + quiz.explanation;
     };
     return button;
   }));
+  const downloads = $("#downloads");
+  downloads.replaceChildren();
+  if (!window.offlineLesson && next.media_files) {
+    for (const file of next.media_files) {
+      const link = document.createElement("a");
+      link.href = "/media/" + id + "/" + encodeURIComponent(file);
+      link.textContent = file === "lesson.mp4" ? "下载 MP4" : "知识图 " + file.match(/\d+/)?.[0];
+      link.download = file;
+      downloads.append(link);
+    }
+  }
+  const track = window.offlineLesson ? window.offlineTrack : next.voice_track;
+  if (track) {
+    activeVoice = track.id || "embedded";
+    switchTimeline(trackPlan(track), track.url);
+    $("#voice-status").textContent = "当前语音 · " + track.label;
+    updateVoiceButtons();
+  } else if (next.voice_status?.message) {
+    $("#voice-status").textContent = next.voice_status.message;
+  }
+  readStudy();
+  if (window.offlineLesson && location.hash === "#layout-check") {
+    const report = document.createElement("pre");
+    report.id = "layout-report";
+    report.textContent = JSON.stringify(auditLayout(lesson));
+    document.body.append(report);
+  }
   invalidate();
 }
 
@@ -1029,7 +1273,7 @@ $("#voice-settings").addEventListener("submit", async event => {
     samples.clear();
     listVoices(packs);
     $("#voice-setup").open = false;
-    $("#voice-status").textContent = "已保存到本次会话 · 可点击试听";
+    $("#voice-status").textContent = "团子 3.0 已验证 · 新课自动配音";
   } catch (error) {
     $("#voice-status").textContent = error.message;
   } finally {
@@ -1041,6 +1285,7 @@ $("#voice-settings").addEventListener("submit", async event => {
 async function library(active) {
   const courses = await fetchJson("/api/lessons");
   $("#library").replaceChildren(...courses.map(({ id,title }) => new Option(title, id)));
+  $("#search").value = "";
   const selected = courses.some(course => course.id === active) ? active : courses[0]?.id;
   if (!selected) throw new Error("课程库为空。");
   $("#library").value = selected;
@@ -1059,7 +1304,7 @@ $("#new-lesson").addEventListener("submit", async event => {
         "Content-Type": "application/json",
         "X-Classroom-Token": $('meta[name="classroom-token"]').content,
       },
-      body: JSON.stringify({ topic: $("#topic").value }),
+      body: JSON.stringify({ topic: $("#topic").value, style: $("#style").value, known: knownConcepts().slice(0,10).map(t=>t.slice(0,50)) }),
     });
     while (true) {
       await delay(1100);
@@ -1067,7 +1312,7 @@ $("#new-lesson").addEventListener("submit", async event => {
       if (job.state === "error" || job.state === "missing") throw new Error(job.message || "本次生成已中断。");
       if (job.state === "done") {
         await library(id);
-        $("#status").textContent = "新课已保存，可以开始播放。";
+        $("#status").textContent = job.export_error || "新课已保存，可以开始播放。";
         break;
       }
     }
@@ -1095,7 +1340,11 @@ $("#ask-shot").onclick = async () => {
   const bi = Math.max(0, chapter.beats.findLastIndex(b => b.start <= time + .002));
   const beat = chapter.beats[bi];
   const reference = courseId ? "课程编号 " + courseId + "，" : "";
-  const prompt = `用白板漫画课堂接着讲《${lesson.title}》。${reference}第 ${ci+1} 章「${chapter.title}」第 ${bi+1} 幕，暂停于 ${formatTime(time)}。字幕是「${beat.caption}」。我的问题是：`;
+  const fractions = beat.actions.map(action => {
+    const tick = actionClock(beat).get(action);
+    return Number(unit((time - beat.start - tick.start) / tick.duration).toFixed(5));
+  });
+  const prompt = `用白板漫画课堂接着讲《${lesson.title}》。${reference}第 ${ci+1} 章「${chapter.title}」第 ${bi+1} 幕，暂停于 ${formatTime(time)}，请传 action_progress=${JSON.stringify(fractions)}。字幕是「${beat.caption}」。我的问题是：`;
   const field = $("#ask-text");
   field.value = prompt;
   $("#ask-panel").hidden = false;
@@ -1148,6 +1397,151 @@ narration.addEventListener("ended", () => {
   time = lesson.duration;
   setPlaying(false);
 });
+narration.addEventListener("error", () => {
+  if (!activeVoice || !narration.error) return;
+  activeVoice = "";
+  switchTimeline(silentLesson);
+  $("#voice-status").textContent = "音轨暂时无法读取，可以继续看字幕。";
+  updateVoiceButtons();
+});
+// Navigation works with either the silent or the recorded timeline.
+let mapOpen = false, mapShowing = false, mapSheet = 0;
+let answered = new Set(), progressRecord = {};
+const mapSize = 5;
+const pagesOfMap = () => Math.ceil(lesson.chapters.length / mapSize);
+const studyKey = () => "classroom:v2:" + (courseId || lesson.title);
+function rememberStudy() {
+  if (!lesson) return;
+  try { localStorage.setItem(studyKey(), JSON.stringify(progressRecord)); } catch {}
+}
+function knownConcepts() {
+  return (lesson?.chapters || []).filter((_,i) => progressRecord[i]).map(ch => ch.title);
+}
+function readStudy() {
+  mapShowing = mapOpen = false;
+  mapSheet = 0;
+  answered.clear();
+  $("#predict").hidden = $("#retry-chapter").hidden = true;
+  progressRecord = {};
+  try { progressRecord = JSON.parse(localStorage.getItem(studyKey())) || {}; } catch {}
+  updateStudy();
+}
+function studyButton(text, onClick) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.textContent = text;
+  el.onclick = onClick;
+  return el;
+}
+function updateStudy() {
+  const i = Math.max(0, activeChapter);
+  const controls = $("#study");
+  chapterButtons.forEach((el,k) => {
+    el.querySelector(".known")?.remove();
+    if (progressRecord[k]) {
+      const mark = document.createElement("small");
+      mark.className = "known";
+      mark.textContent = "✓";
+      el.append(mark);
+    }
+  });
+  controls.replaceChildren(studyButton(progressRecord[i] ? "取消掌握" : "本章已掌握", () => {
+    progressRecord[i] = !progressRecord[i];
+    rememberStudy(); updateStudy(); invalidate();
+  }));
+  const next = lesson.chapters.findIndex((_,k) => !progressRecord[k]);
+  if (next >= 0) controls.append(studyButton("复习未掌握", () => jump(lesson.chapters[next].start)));
+  if (progressRecord.position > .01 && progressRecord.position < .99 && !$("#start").hidden)
+    controls.append(studyButton("上次进度 " + formatTime(lesson.duration * progressRecord.position),
+      () => jump(lesson.duration * progressRecord.position)));
+}
+function savePosition() {
+  if (!lesson || !$("#start").hidden) return;
+  progressRecord.position = time / lesson.duration;
+  rememberStudy();
+}
+window.addEventListener("pagehide", savePosition);
+function paintKnowledge(index, sheet, review = true) {
+  pen.save();
+  pen.textBaseline = "middle";
+  function write(text,x,y,w,size,color,weight=600) {
+    pen.fillStyle = color;
+    pen.font = weight + " " + size + 'px "Microsoft YaHei", sans-serif';
+    pen.textAlign = "left";
+    pen.fillText(text, x,y,w);
+  }
+  write(lesson.title,44,49,658,32,palette.ink,700);
+  write("学习路线   " + (sheet+1) + " / " + pagesOfMap(),714,50,158,18,palette.blue);
+  const rows = lesson.chapters.slice(sheet*mapSize,(sheet+1)*mapSize);
+  const gap = Math.min(102,360/rows.length);
+  const first = 268-gap*(rows.length-1)/2;
+  for (let j=0;j<rows.length;j++) {
+    const i = sheet*mapSize+j, y=first+gap*j, ch=rows[j];
+    const here = index === i;
+    const ink = here ? "#11654d" : palette.ink;
+    if (here) {
+      pen.fillStyle = "#d8efdc";
+      pen.beginPath(); pen.roundRect(30,y-31,838,62,16); pen.fill();
+    }
+    pen.strokeStyle = ink;
+    pen.lineWidth = 2.6;
+    if (j) strokes([[[73,y-gap+21],[72,y-21]]],1);
+    strokes([oval(73,y,20,20),[[351,y],[382,y],[375,y-6]],[[382,y],[375,y+6]]],1);
+    write(String(i+1).padStart(2,"0"),61,y+1,25,18,ink);
+    write(ch.title,111,y,226,22,ink);
+    const idea = !review && ch.prediction && i>=index
+      ? ch.prediction : ch.takeaway || ch.beats.at(-1).caption;
+    const lines = Array.from(idea);
+    const n = lines.length > 24 ? Math.ceil(lines.length/2) : lines.length;
+    write(lines.slice(0,n).join(""),403,y-(n<lines.length ? 12 : 0),441,19,ink,500);
+    if (n<lines.length) write(lines.slice(n).join(""),403,y+12,441,19,ink,500);
+  }
+  pen.restore();
+  return {first,gap,count:rows.length};
+}
+let mapRows;
+canvas.addEventListener("click", event => {
+  if (!mapShowing || !mapRows) return;
+  const r = canvas.getBoundingClientRect(), s = Math.min(r.width/900,r.height/520);
+  const x = (event.clientX-r.left-r.width/2)/s+450, y=(event.clientY-r.top-r.height/2)/s+260;
+  const j = Math.round((y-mapRows.first)/mapRows.gap);
+  if (x>28 && x<870 && j>=0 && j<mapRows.count && Math.abs(y-mapRows.first-j*mapRows.gap)<33) {
+    const first = lesson.chapters[mapSheet*mapSize+j].beats[0];
+    jump(first.start+(first.map_seconds || 0));
+  }
+});
+$("#map").onclick = () => {
+  if (!lesson) return;
+  setPlaying(false);
+  mapOpen = !mapOpen;
+  mapSheet = Math.floor(Math.max(activeChapter,0)/mapSize);
+  $("#predict").hidden = true;
+  invalidate();
+};
+$("#map-prev").onclick = () => { mapSheet--; invalidate(); };
+$("#map-next").onclick = () => { mapSheet++; invalidate(); };
+$("#search").oninput = event => {
+  for (const option of $("#library").options)
+    option.hidden = !option.text.toLowerCase().includes(event.target.value.trim().toLowerCase());
+};
+$("#reframe").onclick = async () => {
+  const field = $("#ask-text");
+  field.value = field.value.split("我的问题是：")[0] + "我的问题是：这个地方还没理解，换一个具体例子，放慢动作再讲一遍。";
+  field.select();
+  try {
+    await navigator.clipboard.writeText(field.value);
+    $("#ask-status").textContent = "已复制，粘贴到 Codex 续讲。";
+  } catch { $("#ask-status").textContent = "请复制选中的内容到 Codex。"; }
+};
+$("#guess").onclick = () => {
+  $("#prompt").textContent = lesson.chapters[activeChapter].reason;
+  $("#guess").hidden = true;
+};
+$("#continue").onclick = () => play();
+$("#retry-chapter").onclick = () => {
+  const i = lesson.quiz.review_chapter || lesson.chapters.length;
+  jump(lesson.chapters[i-1].start);
+};
 new ResizeObserver(resizeBoard).observe(canvas);
 watchPixelRatio();
 resizeBoard();
@@ -1161,12 +1555,6 @@ if (window.offlineLesson) {
   $("#apply-voice").hidden = true;
   const directoryId = location.pathname.match(/\/comics\/([a-f0-9]{32})\//)?.[1];
   setCourse(window.offlineLessonId || directoryId || "", window.offlineLesson);
-  if (window.offlineTrack) {
-    const track = window.offlineTrack;
-    activeVoice = "embedded";
-    switchTimeline(trackPlan(track), track.url);
-    $("#voice-status").textContent = track.label;
-  }
 } else {
   library("gpu").catch(error => { $("#status").textContent = error.message; });
   fetchJson("/api/voices").then(listVoices).catch(() => {

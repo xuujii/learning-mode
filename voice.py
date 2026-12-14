@@ -4,7 +4,9 @@ from base64 import b64decode
 from http import client
 import json
 import os
+from pathlib import Path
 import re
+import tempfile
 from time import monotonic
 from uuid import uuid4
 
@@ -15,18 +17,71 @@ HOST = "voice.cn-beijing.volces.com"
 PATH = f"/api/v3/text-to-speech/{VOICE_ID}/streaming"
 RATE = 24000
 SAMPLE = "第一趟，咱们跑到了显存。第二趟呢？你猜……看，到二级缓存就够了。"
-_api_key = os.environ.get("DOUBAO_VOICE_API_KEY", "").strip()
+_key_file = Path(__file__).resolve().parent / "lessons" / ".doubao-key.dpapi"
+_session_key = ""
+
+
+def _windows_secret(value, *, encrypt):
+    import ctypes as c
+    from ctypes.wintypes import DWORD
+
+    class Blob(c.Structure):
+        _fields_ = [("size", DWORD), ("data", c.c_void_p)]
+
+    buffer = c.create_string_buffer(value)
+    source = Blob(len(value), c.cast(buffer, c.c_void_p))
+    result = Blob()
+    crypt = c.WinDLL("crypt32")
+    transform = crypt.CryptProtectData if encrypt else crypt.CryptUnprotectData
+    # CRYPTPROTECT_UI_FORBIDDEN, with the default current-user scope.
+    if not transform(c.byref(source), None, None, None, None, DWORD(1), c.byref(result)):
+        raise RuntimeError("Windows 无法读写本机语音密钥。")
+    try:
+        return c.string_at(result.data, result.size)
+    finally:
+        c.WinDLL("kernel32").LocalFree(c.c_void_p(result.data))
+
+
+def _api_key():
+    override = os.environ.get("DOUBAO_VOICE_API_KEY", "").strip()
+    if override or _session_key:
+        return override or _session_key
+    if os.name == "nt":
+        try:
+            return _windows_secret(_key_file.read_bytes(), encrypt=False).decode("ascii")
+        except (OSError, ValueError, RuntimeError):
+            pass
+    return ""
 
 
 def configure(key):
-    global _api_key
+    global _session_key
     if not isinstance(key, str) or not re.fullmatch(r"[!-~]{1,512}", key.strip()):
         raise ValueError("请输入火山引擎语音控制台里的 API Key。")
-    _api_key = key.strip()
+    key = key.strip()
+    record(["你好。"], api_key=key)
+    if os.name != "nt":
+        _session_key = key
+        return
+    sealed = _windows_secret(key.encode("ascii"), encrypt=True)
+    _key_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=_key_file.parent,
+                                     prefix=".doubao-", delete=False) as temporary:
+        path = Path(temporary.name)
+        try:
+            temporary.write(sealed)
+        except OSError:
+            temporary.close()
+            path.unlink(missing_ok=True)
+            raise
+    try:
+        path.replace(_key_file)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def available():
-    return bool(_api_key)
+    return bool(_api_key())
 
 
 def spoken(text):
@@ -58,13 +113,12 @@ def decode_audio(response):
     raise RuntimeError("团子 3.0 返回的音频不完整，请重试。")
 
 
-def record(texts):
-    key = _api_key
+def record(texts, *, api_key=None, session=None):
+    key = _api_key() if api_key is None else api_key
     if not key:
         raise RuntimeError("请先在课堂里配置火山引擎语音 API Key。")
-    session = uuid4().hex
+    session = session or uuid4().hex
     clips = []
-    connection = client.HTTPSConnection(HOST, timeout=25)
     try:
         for text in texts:
             payload = {
@@ -77,18 +131,23 @@ def record(texts):
                 ]},
                 "session_id": session,
             }
-            connection.request("POST", PATH, json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                               {"X-Api-Key": key, "Content-Type": "application/json", "X-Request-Id": str(uuid4())})
-            with connection.getresponse() as response:
-                if response.status in (401, 403):
-                    raise RuntimeError("豆包语音鉴权失败，请检查 API Key 是否对应已开通的团子 3.0 服务。")
-                if response.status == 429:
-                    raise RuntimeError("豆包语音暂时限流或额度不足，请检查控制台。")
-                if response.status != 200:
-                    raise RuntimeError(f"豆包语音请求失败（HTTP {response.status}）。")
-                clips.append(decode_audio(response))
+            # The final JSONL event may arrive before the HTTP stream is fully drained.
+            # Use a fresh connection per clause while keeping the same speech session.
+            connection = client.HTTPSConnection(HOST, timeout=25)
+            try:
+                connection.request("POST", PATH, json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                   {"X-Api-Key": key, "Content-Type": "application/json",
+                                    "X-Request-Id": str(uuid4()), "Connection": "close"})
+                with connection.getresponse() as response:
+                    if response.status in (401, 403):
+                        raise RuntimeError("豆包语音鉴权失败，请检查 API Key 是否对应已开通的团子 3.0 服务。")
+                    if response.status == 429:
+                        raise RuntimeError("豆包语音暂时限流或额度不足，请检查控制台。")
+                    if response.status != 200:
+                        raise RuntimeError(f"豆包语音请求失败（HTTP {response.status}）。")
+                    clips.append(decode_audio(response))
+            finally:
+                connection.close()
     except client.HTTPException as exc:
         raise RuntimeError("团子 3.0 的网络连接中断，请重试。") from exc
-    finally:
-        connection.close()
     return clips

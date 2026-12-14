@@ -95,3 +95,18 @@ button:disabled { opacity: .47; cursor: wait; }
 .player:fullscreen #review-grid { width:min(100cqw, 173.077cqh); height:min(100cqh, 57.778cqw); }
 #ask-panel { padding:6px; }
 #ask-status { font-size:13px; color:var(--quiet); }
+
+#search { background:#222923; color:inherit; border:1px solid var(--line); padding:9px; border-radius:7px; width:110px }
+#style { margin-top:8px; width:100%; max-width:none }
+#predict { padding:12px; line-height:1.7; color:var(--accent) }
+#predict button, #reframe, #retry-chapter, .study button { margin:6px 4px 6px 0; background:#34442e; color:var(--accent); border:1px solid #657b5b; border-radius:7px; padding:6px 10px }
+.study { display:flex; flex-wrap:wrap; gap:6px; align-items:center; color:var(--quiet); font-size:13px }
+#chapters .known { color:var(--accent); margin-left:auto; white-space:nowrap; font-size:12px }
+#map-nav { justify-content:center }
+.player.map-view .start { top:auto; bottom:2%; padding:9px 18px; transform:translateX(-50%) }
+.map-view canvas { cursor:pointer }
+.controls,.library { flex-wrap:wrap }
+@media(max-width:660px){.controls{gap:5px}.controls button{font-size:13px;min-width:auto}.library{max-width:100%}#library{max-width:54vw}}
+
+#downloads:empty {display:none}
+#downloads a {color:var(--accent);margin-right:12px}

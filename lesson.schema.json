@@ -52,13 +52,24 @@
                           "arrow",
                           "box",
                           "travel",
+                          "bar",
                           "ring",
                           "scissors",
                           "cart",
                           "hourglass",
                           "document",
                           "crate",
-                          "dial"
+                          "dial",
+                          "gpu",
+                          "ram",
+                          "rack",
+                          "switch",
+                          "packet",
+                          "matrix",
+                          "scientist",
+                          "puzzled",
+                          "queue",
+                          "clock"
                         ]
                       },
                       "x": {
@@ -95,11 +106,11 @@
                       },
                       "cue": {
                         "type": "string",
-                        "description": "动作对应的旁白短句，从句首原样摘取，且在本幕只出现一次。未指定填空字符串。"
+                        "description": "摘取旁白中唯一的分句开头。省略旁白时摘取字幕原文。"
                       },
                       "object_id": {
                         "type": "string",
-                        "description": "tile 或 travel 的同一物件标识。移动结束会停在终点，同页下次移动继续使用此标识。其余填空字符串。"
+                        "description": "tile、travel 或 bar 的持久物件标识。移动或缩放后保留最终状态，同页延续时使用相同标识。其余填空字符串。"
                       }
                     },
                     "required": [
@@ -121,6 +132,11 @@
                 "page_title": {
                   "type": "string",
                   "description": "本页总览短标题，省略时沿用章节名。"
+                },
+                "narration": {
+                  "type": "string",
+                  "maxLength": 1500,
+                  "description": "可选完整口语旁白，留空时读短字幕。关键动作的 cue 对齐此段。"
                 }
               },
               "required": [
@@ -129,6 +145,21 @@
                 "actions"
               ]
             }
+          },
+          "takeaway": {
+            "type": "string",
+            "maxLength": 38,
+            "description": "全局知识图上连接本章与下一步的简短结论。"
+          },
+          "prediction": {
+            "type": "string",
+            "maxLength": 65,
+            "description": "可选，进入本章前让用户预测一个结果，留空跳过。"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "给预测题的答案和原因。"
           }
         },
         "required": [
@@ -155,6 +186,11 @@
         },
         "explanation": {
           "type": "string"
+        },
+        "review_chapter": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "答错后从第几章重新看，从 1 开始。"
         }
       },
       "required": [
